@@ -3,16 +3,21 @@ import { apiRequest } from '../services/api'
 
 export default function SalesHistory() {
   const [sales, setSales] = useState([])
-  const [selected, setSelected] = useState(null)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   useEffect(() => { apiRequest('/sales/').then(setSales).catch(err => setError(err.message)) }, [])
-  async function open(sale) { try { setSelected(await apiRequest(`/sales/${sale.id}/`)) } catch (err) { setError(err.message) } }
+  function printSale(sale) {
+    const printWindow = window.open(
+      `/sales/${sale.id}/print`,
+      `invoice-${sale.id}`,
+      'width=900,height=700,scrollbars=yes',
+    )
+    if (!printWindow) setError('Please allow pop-ups to open the print view.')
+  }
   async function deleteSale(sale) {
     if (!window.confirm(`Delete sale ${sale.bill_number}? This will restore sold stock and reverse linked payments.`)) return
     try {
       await apiRequest(`/sales/${sale.id}/`, { method: 'DELETE' })
-      setSelected(null)
       setSales(await apiRequest('/sales/'))
       setError('')
     } catch (err) {
@@ -52,8 +57,7 @@ export default function SalesHistory() {
           )}
         </div>
       </div>
-      <div className="table-wrap"><table><thead><tr><th>Bill</th><th>Customer</th><th>Subtotal</th><th>Discount</th><th>Total</th><th>Paid</th><th>Credit</th><th>Status</th><th>Date</th><th>Actions</th></tr></thead><tbody>{matchingSales.length ? matchingSales.map(s => { const paid = Number(s.amount_paid); const credit = Number(s.credit_amount); const status = credit <= 0 ? 'Paid' : paid > 0 ? 'Partially Paid' : 'Unpaid'; return <tr key={s.id}><td><button className="link" onClick={() => open(s)}>{s.bill_number}</button></td><td>{s.customer?.full_name || s.walk_in_name}</td><td>Rs. {Number(s.subtotal).toLocaleString()}</td><td>{Number(s.discount_percentage).toLocaleString()}% / Rs. {Number(s.discount).toLocaleString()}</td><td>Rs. {Number(s.total).toLocaleString()}</td><td>Rs. {paid.toLocaleString()}</td><td>Rs. {credit.toLocaleString()}</td><td>{status}</td><td>{new Date(s.created_at).toLocaleString()}</td><td><button type="button" className="link danger" onClick={() => deleteSale(s)}>Delete</button></td></tr> }) : <tr><td colSpan="10" className="no-sales-found">No sales found</td></tr>}</tbody></table></div>
+      <div className="table-wrap"><table><thead><tr><th>Bill</th><th>Customer</th><th>Subtotal</th><th>Discount</th><th>Total</th><th>Paid</th><th>Credit</th><th>Status</th><th>Date</th><th>Actions</th></tr></thead><tbody>{matchingSales.length ? matchingSales.map(s => { const paid = Number(s.amount_paid); const credit = Number(s.credit_amount); const status = credit <= 0 ? 'Paid' : paid > 0 ? 'Partially Paid' : 'Unpaid'; return <tr key={s.id}><td><strong>{s.bill_number}</strong></td><td>{s.customer?.full_name || s.walk_in_name}</td><td>Rs. {Number(s.subtotal).toLocaleString()}</td><td>{Number(s.discount_percentage).toLocaleString()}% / Rs. {Number(s.discount).toLocaleString()}</td><td>Rs. {Number(s.total).toLocaleString()}</td><td>Rs. {paid.toLocaleString()}</td><td>Rs. {credit.toLocaleString()}</td><td>{status}</td><td>{new Date(s.created_at).toLocaleString()}</td><td><button type="button" className="secondary" onClick={() => printSale(s)}>Print</button>{' '}<button type="button" className="link danger" onClick={() => deleteSale(s)}>Delete</button></td></tr> }) : <tr><td colSpan="10" className="no-sales-found">No sales found</td></tr>}</tbody></table></div>
     </section>
-    {selected && <section className="card bill-details printable-bill"><div className="bill-toolbar"><h2>{selected.bill_number}</h2><button className="secondary no-print" type="button" onClick={() => window.print()}>Print Bill</button></div><div className="bill-customer"><b>Customer:</b> {selected.customer?.full_name || selected.walk_in_name}</div>{selected.items.map((i,n) => <div className="bill-item" key={n}><strong>{i.product_name}</strong><span>{i.product_variant}</span><span>{i.quantity} x Rs. {Number(i.unit_price).toLocaleString()}</span><b>Rs. {Number(i.line_total).toLocaleString()}</b></div>)}<div className="bill-totals"><div><span>Subtotal</span><b>Rs. {Number(selected.subtotal).toLocaleString()}</b></div><div><span>Discount ({Number(selected.discount_percentage).toLocaleString()}%)</span><b>Rs. {Number(selected.discount).toLocaleString()}</b></div><div><span>Final Payable</span><b>Rs. {Number(selected.total).toLocaleString()}</b></div><div><span>Paid</span><b>Rs. {Number(selected.amount_paid).toLocaleString()}</b></div><div><span>Remaining Credit</span><b>Rs. {Number(selected.credit_amount).toLocaleString()}</b></div></div></section>}
   </>
 }

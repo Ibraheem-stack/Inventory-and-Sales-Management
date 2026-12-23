@@ -11,6 +11,7 @@ import Customers from './pages/Customers'
 import CreditManagement from './pages/CreditManagement'
 import Reports from './pages/Reports'
 import NotFound from './pages/NotFound'
+import InvoicePrint from './pages/InvoicePrint'
 
 export default function App() {
   return (
@@ -18,6 +19,7 @@ export default function App() {
       <AuthProvider>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/sales/:saleId/print" element={<ProtectedRoute><InvoicePrint /></ProtectedRoute>} />
           <Route element={<ProtectedRoute><Layout /></ProtectedRoute>}>
             <Route path="/" element={<Dashboard />} />
             <Route path="/products" element={<Products />} />

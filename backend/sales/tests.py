@@ -318,3 +318,61 @@ class SaleApiTests(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.data), 1)
         self.assertEqual(response.data[0]['walk_in_name'], 'Walk-in Ahmed')
+
+    def test_invoice_print_cash_discount_and_credit_calculations(self):
+        walk_in = self.client.post('/api/sales/', {
+            'walk_in_name': 'Walk-in Cash',
+            'payment_type': 'cash',
+            'discount_percentage': '10',
+            'items': [{'product': self.product.id, 'quantity': 1}],
+        }, format='json')
+        walk_in_sale = Sale.objects.get(id=walk_in.data['id'])
+        final_amount = Decimal(str(walk_in_sale.total))
+        invoice = self.client.get(f'/api/sales/{walk_in_sale.id}/')
+        self.assertEqual(Decimal(str(invoice.data['discount'])), Decimal(str(walk_in_sale.discount)))
+        self.assertEqual(Decimal(str(invoice.data['advance'])), final_amount)
+        self.assertEqual(Decimal(str(invoice.data['payable'])), Decimal('0'))
+        self.assertEqual(Decimal(str(invoice.data['subtotal'])), Decimal('16911.00'))
+        self.assertEqual(Decimal(str(invoice.data['discount'])), Decimal('1691.10'))
+        self.assertEqual(Decimal(str(invoice.data['advance'])), Decimal('15219.90'))
+
+        credit = self.client.post('/api/sales/', {
+            'customer': self.customer.id,
+            'payment_type': 'credit',
+            'discount_percentage': '10',
+            'items': [{'product': self.product.id, 'quantity': 1}],
+        }, format='json')
+        credit_sale = Sale.objects.get(id=credit.data['id'])
+        invoice = self.client.get(f'/api/sales/{credit_sale.id}/')
+        self.assertEqual(Decimal(str(invoice.data['advance'])), Decimal('0'))
+        self.assertEqual(Decimal(str(invoice.data['payable'])), Decimal(str(credit_sale.total)))
+
+    def test_invoice_print_partial_and_later_payment_calculations(self):
+        sale_response = self.client.post('/api/sales/', {
+            'customer': self.customer.id,
+            'payment_type': 'partial',
+            'payment_amount': '5000',
+            'discount_percentage': '10',
+            'items': [{'product': self.product.id, 'quantity': 2}],
+        }, format='json')
+        sale = Sale.objects.get(id=sale_response.data['id'])
+        initial_invoice = self.client.get(f'/api/sales/{sale.id}/')
+        self.assertEqual(Decimal(str(initial_invoice.data['advance'])), Decimal('5000'))
+        self.assertEqual(
+            Decimal(str(initial_invoice.data['payable'])),
+            Decimal(str(sale.total)) - Decimal('5000'),
+        )
+
+        later = self.client.post('/api/sales/payments/', {
+            'customer': self.customer.id,
+            'amount': '3000',
+            'method': 'cash',
+        }, format='json')
+        self.assertEqual(later.status_code, 201)
+
+        later_invoice = self.client.get(f'/api/sales/{sale.id}/')
+        self.assertEqual(Decimal(str(later_invoice.data['advance'])), Decimal('8000'))
+        self.assertEqual(
+            Decimal(str(later_invoice.data['payable'])),
+            Decimal(str(sale.total)) - Decimal('8000'),
+        )

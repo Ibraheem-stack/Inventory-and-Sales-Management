@@ -67,13 +67,60 @@ class SaleViewSet(viewsets.ModelViewSet):
         sale = self.get_object()
         if sale.is_reversed:
             raise ValidationError({'detail': 'This sale has been deleted.'})
+        advance = Decimal(str(sale.amount_paid))
+        if sale.customer_id:
+            customer_sales = list(
+                Sale.objects.filter(customer=sale.customer, is_reversed=False)
+                .prefetch_related('payments')
+                .order_by('created_at', 'id')
+            )
+            advances = {}
+            residuals = {}
+            for customer_sale in customer_sales:
+                linked_total = sum(
+                    (payment.amount for payment in customer_sale.payments.filter(is_reversed=False)),
+                    Decimal('0'),
+                )
+                extra_linked = max(linked_total - Decimal(str(customer_sale.amount_paid)), Decimal('0'))
+                advances[customer_sale.id] = Decimal(str(customer_sale.amount_paid)) + extra_linked
+                residuals[customer_sale.id] = max(
+                    Decimal(str(customer_sale.total)) - advances[customer_sale.id],
+                    Decimal('0'),
+                )
+
+            unlinked_payments = Payment.objects.filter(
+                customer=sale.customer,
+                sale__isnull=True,
+                is_reversed=False,
+            ).order_by('created_at', 'id')
+            for payment in unlinked_payments:
+                remaining_payment = Decimal(str(payment.amount))
+                for customer_sale in customer_sales:
+                    if customer_sale.created_at > payment.created_at:
+                        continue
+                    residual = residuals[customer_sale.id]
+                    allocated = min(residual, remaining_payment)
+                    if allocated > 0:
+                        advances[customer_sale.id] += allocated
+                        residuals[customer_sale.id] -= allocated
+                        remaining_payment -= allocated
+                    if remaining_payment <= 0:
+                        break
+            advance = advances[sale.id]
+        payable = max(Decimal(str(sale.total)) - advance, Decimal('0'))
         return Response({
             'id': sale.id, 'bill_number': sale.bill_number,
-            'customer': {'id': sale.customer.id, 'full_name': sale.customer.full_name} if sale.customer else None,
+            'customer': {
+                'id': sale.customer.id,
+                'full_name': sale.customer.full_name,
+                'phone': sale.customer.phone,
+                'address': sale.customer.address,
+            } if sale.customer else None,
             'walk_in_name': sale.walk_in_name, 'payment_type': sale.payment_type,
             'subtotal': sale.subtotal, 'discount': sale.discount,
             'discount_percentage': sale.discount_percentage, 'total': sale.total,
             'amount_paid': sale.amount_paid, 'credit_amount': sale.credit_amount,
+            'advance': advance, 'payable': payable,
             'is_reversed': sale.is_reversed, 'created_at': sale.created_at,
             'items': [{
                 'product_name': item.product_name, 'product_variant': item.product_variant,
